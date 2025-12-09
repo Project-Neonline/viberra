@@ -22,6 +22,7 @@ from ws_rpc import init_rpc_handler, RPCContext, RPCError
 
 # Imports from refactored modules
 from security import redis, store, b64, b64d, jti_status, jti_store, paseto_issue, paseto_verify, require_client
+from crypto_paseto import TokenExpiredError, TokenNotYetValidError
 from services import (
     client_device_create_or_update, client_pub_get, client_device_get, client_device_update_last_seen,
     push_agents_update, get_agent_connection, get_agent_connections
@@ -272,7 +273,15 @@ async def client_token_renew(request: Request, body: dict):
     token = auth.split(" ", 1)[1]
 
     # Verify token
-    claims = paseto_verify(token)
+    try:
+        claims = paseto_verify(token)
+    except TokenExpiredError:
+        logger.warning("Token renewal failed: token expired")
+        raise HTTPException(401, "token expired")
+    except TokenNotYetValidError:
+        logger.warning("Token renewal failed: token not yet valid")
+        raise HTTPException(401, "token not yet valid")
+
     if not claims or claims.get("aud") != "viberra-app" or claims.get("scope") != "client":
         logger.warning("Token renewal failed: invalid token")
         raise HTTPException(401, "invalid token")

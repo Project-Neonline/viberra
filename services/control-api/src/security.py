@@ -11,7 +11,7 @@ from redis.asyncio import Redis
 
 from settings import settings
 from redis_store import Store
-from crypto_paseto import load_keys_from_settings, issue_token, verify_token
+from crypto_paseto import load_keys_from_settings, issue_token, verify_token, TokenExpiredError, TokenNotYetValidError
 from protocol_constants import CLIENT_CTX_REQ
 
 
@@ -94,7 +94,13 @@ async def require_client(request: Request):
 
     token = auth.split(" ", 1)[1]
 
-    claims = paseto_verify(token)
+    try:
+        claims = paseto_verify(token)
+    except TokenExpiredError:
+        raise HTTPException(401, "token expired")
+    except TokenNotYetValidError:
+        raise HTTPException(401, "token not yet valid")
+
     if not claims or claims.get("aud") != "viberra-app" or claims.get("scope") != "client":
         raise HTTPException(401, "invalid token")
 

@@ -15,6 +15,7 @@ from settings import settings
 from protocol_constants import CLIENT_WS_HELLO_CTX, HELLO_CTX
 from models import AgentDevice, Room
 from security import b64, b64d, redis, store, paseto_verify, jti_status, jti_store, paseto_issue
+from crypto_paseto import TokenExpiredError, TokenNotYetValidError
 from services import client_device_get, client_device_update_last_seen, push_agents_update
 from ws_rpc import RPCContext
 
@@ -83,7 +84,17 @@ async def ws_client(ws: WebSocket):
             await ws.close(code=4401)  # Missing token
             return
 
-        claims = paseto_verify(token)
+        try:
+            claims = paseto_verify(token)
+        except TokenExpiredError:
+            logger.warning("Client WebSocket auth failed: token expired", device_id=device_id)
+            await ws.close(code=4405)  # Token expired
+            return
+        except TokenNotYetValidError:
+            logger.warning("Client WebSocket auth failed: token not yet valid", device_id=device_id)
+            await ws.close(code=4406)  # Token not yet valid
+            return
+
         if not claims:
             logger.warning("Client WebSocket auth failed: invalid token", device_id=device_id)
             await ws.close(code=4401)
@@ -248,7 +259,17 @@ async def ws_agent(ws: WebSocket):
             claims = None
 
             if token:
-                claims = paseto_verify(token)
+                try:
+                    claims = paseto_verify(token)
+                except TokenExpiredError:
+                    logger.warning("Agent WebSocket auth failed: token expired", agent_device_id=agent_device_id)
+                    await ws.close(code=4405)  # Token expired
+                    return
+                except TokenNotYetValidError:
+                    logger.warning("Agent WebSocket auth failed: token not yet valid", agent_device_id=agent_device_id)
+                    await ws.close(code=4406)  # Token not yet valid
+                    return
+
                 if not claims:
                     logger.warning("Agent WebSocket auth failed: invalid token", agent_device_id=agent_device_id)
                     await ws.close(code=4401)
